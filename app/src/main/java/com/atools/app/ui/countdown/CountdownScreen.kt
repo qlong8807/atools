@@ -3,23 +3,20 @@ package com.atools.app.ui.countdown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Switch
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -58,14 +55,13 @@ fun CountdownScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = context.getString(R.string.countdown_title),
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
 
@@ -74,23 +70,25 @@ fun CountdownScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val statusText = when (uiState.ttsStatus) {
-                TtsStatus.INITIALIZING -> context.getString(R.string.tts_initializing)
-                TtsStatus.READY -> context.getString(R.string.tts_ready)
-                TtsStatus.UNAVAILABLE -> context.getString(R.string.tts_unavailable_hint)
+            val statusText = when (uiState.audioStatus) {
+                AudioStatus.READY -> context.getString(R.string.audio_ready)
+                AudioStatus.UNAVAILABLE -> context.getString(R.string.audio_unavailable)
             }
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (uiState.ttsStatus == TtsStatus.UNAVAILABLE) {
+                color = if (uiState.audioStatus == AudioStatus.UNAVAILABLE) {
                     MaterialTheme.colorScheme.error
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
                 modifier = Modifier.weight(1f),
             )
-            OutlinedButton(onClick = viewModel::testVoice) {
-                Text(context.getString(R.string.tts_test))
+            OutlinedButton(
+                onClick = viewModel::testAudio,
+                modifier = Modifier.height(34.dp),
+            ) {
+                Text(context.getString(R.string.audio_test))
             }
         }
 
@@ -99,8 +97,8 @@ fun CountdownScreen(
             colors = CardDefaults.cardColors(),
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -108,7 +106,7 @@ fun CountdownScreen(
                 ) {
                     Text(
                         text = context.getString(R.string.label_infinite),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
                     Switch(
@@ -124,7 +122,9 @@ fun CountdownScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !uiState.isRunning && !uiState.isInfinite,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
                 )
                 OutlinedTextField(
                     value = uiState.workSeconds,
@@ -133,11 +133,13 @@ fun CountdownScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !uiState.isRunning,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf("30", "60", "90", "120").forEach { seconds ->
                         FilterChip(
@@ -156,7 +158,9 @@ fun CountdownScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !uiState.isRunning,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
                 )
             }
         }
@@ -170,9 +174,9 @@ fun CountdownScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
+                    .padding(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 val phaseLabel = when (uiState.phase) {
                     CountdownPhase.IDLE -> context.getString(R.string.phase_idle)
@@ -182,14 +186,14 @@ fun CountdownScreen(
                 }
                 Text(
                     text = phaseLabel,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Text(
                     text = formatTime(uiState.remainingSeconds),
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.displayMedium,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 64.sp,
+                    fontSize = 48.sp,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -205,28 +209,38 @@ fun CountdownScreen(
                     }
                     Text(
                         text = roundText,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
+                Text(
+                    text = context.getString(R.string.elapsed_time, formatElapsed(uiState.elapsedMs)),
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
                 onClick = viewModel::start,
                 enabled = !uiState.isRunning,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
             ) {
                 Text(context.getString(R.string.start))
             }
             OutlinedButton(
                 onClick = viewModel::togglePause,
                 enabled = uiState.isRunning,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
             ) {
                 Text(
                     context.getString(
@@ -237,13 +251,13 @@ fun CountdownScreen(
             OutlinedButton(
                 onClick = viewModel::stopAndReset,
                 enabled = uiState.isRunning,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
             ) {
                 Text(context.getString(R.string.stop_reset))
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -251,4 +265,12 @@ private fun formatTime(totalSeconds: Int): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%02d:%02d".format(minutes, seconds)
+}
+
+private fun formatElapsed(elapsedMs: Long): String {
+    val totalSeconds = elapsedMs / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return "%02d:%02d:%02d".format(hours, minutes, seconds)
 }

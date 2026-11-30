@@ -4,6 +4,8 @@
 /.idea
 .DS_Store
 /build
+/app/build
+/.workbuddy
 /captures
 .externalNativeBuild
 .cxx

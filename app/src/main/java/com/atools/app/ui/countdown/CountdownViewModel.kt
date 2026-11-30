@@ -1,9 +1,7 @@
 package com.atools.app.ui.countdown
 
 import android.app.Application
-import android.content.Context
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atools.app.R
@@ -14,20 +12,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
-import java.util.concurrent.atomic.AtomicInteger
 
 enum class CountdownPhase {
     IDLE,
     WORK,
     REST,
     FINISHED,
-}
-
-enum class TtsStatus {
-    INITIALIZING,
-    READY,
-    UNAVAILABLE,
 }
 
 data class CountdownUiState(
@@ -38,97 +28,12 @@ data class CountdownUiState(
     val phase: CountdownPhase = CountdownPhase.IDLE,
     val currentRound: Int = 0,
     val remainingSeconds: Int = 0,
+    val elapsedMs: Long = 0L,
     val isRunning: Boolean = false,
     val isPaused: Boolean = false,
-    val ttsStatus: TtsStatus = TtsStatus.INITIALIZING,
+    val audioStatus: AudioStatus = AudioStatus.READY,
     val messageRes: Int? = null,
 )
-
-/**
- * Wraps Android TextToSpeech with Chinese locale.
- * On Android 11+ the app must declare a queries entry for TTS_SERVICE, otherwise
- * the engine fails to bind and every speak() is silently dropped.
- */
-class SpeechHelper(
-    context: Context,
-    onStatus: (TtsStatus) -> Unit,
-) {
-    private var tts: TextToSpeech? = null
-    private var ready = false
-    private var pendingText: String? = null
-    private val utteranceId = AtomicInteger(0)
-
-    init {
-        val appContext = context.applicationContext
-        try {
-            tts = TextToSpeech(appContext) { status ->
-                if (status != TextToSpeech.SUCCESS) {
-                    ready = false
-                    onStatus(TtsStatus.UNAVAILABLE)
-                    return@TextToSpeech
-                }
-                val engine = tts
-                if (engine == null) {
-                    ready = false
-                    onStatus(TtsStatus.UNAVAILABLE)
-                    return@TextToSpeech
-                }
-                var result = engine.setLanguage(Locale.SIMPLIFIED_CHINESE)
-                if (isUnsupported(result)) {
-                    result = engine.setLanguage(Locale.CHINESE)
-                }
-                ready = !isUnsupported(result)
-                if (ready) {
-                    engine.setSpeechRate(1.0f)
-                    engine.setPitch(1.0f)
-                    onStatus(TtsStatus.READY)
-                    pendingText?.let { text ->
-                        speakInternal(engine, text)
-                        pendingText = null
-                    }
-                } else {
-                    onStatus(TtsStatus.UNAVAILABLE)
-                }
-            }
-        } catch (_: Exception) {
-            ready = false
-            onStatus(TtsStatus.UNAVAILABLE)
-        }
-    }
-
-    private fun isUnsupported(result: Int): Boolean =
-        result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED
-
-    private fun speakInternal(engine: TextToSpeech, text: String): Int {
-        val params = Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-        }
-        return engine.speak(
-            text,
-            TextToSpeech.QUEUE_FLUSH,
-            params,
-            "atools-tts-${utteranceId.incrementAndGet()}",
-        )
-    }
-
-    fun speak(text: String) {
-        val engine = tts
-        if (!ready || engine == null) {
-            // Countdown may start before TTS init finishes; replay once ready.
-            pendingText = text
-            return
-        }
-        if (speakInternal(engine, text) != TextToSpeech.SUCCESS) {
-            pendingText = text
-        }
-    }
-
-    fun shutdown() {
-        tts?.shutdown()
-        tts = null
-        ready = false
-    }
-}
 
 class CountdownViewModel(
     application: Application,
@@ -136,11 +41,16 @@ class CountdownViewModel(
     private val _uiState = MutableStateFlow(CountdownUiState())
     val uiState: StateFlow<CountdownUiState> = _uiState.asStateFlow()
 
-    private val speech = SpeechHelper(application) { status ->
-        _uiState.update { it.copy(ttsStatus = status) }
+    private val audio = AudioHelper(application) { status ->
+        _uiState.update { it.copy(audioStatus = status) }
     }
 
     private var job: Job? = null
+
+    // Wall-clock accounting that freezes while paused, unlike tick counting.
+    private var accumulatedRunMs = 0L
+    private var segmentStartMs = 0L
+    private var clockRunning = false
 
     fun onRepeatCountChange(value: String) {
         _uiState.update { it.copy(repeatCount = value) }
@@ -162,8 +72,8 @@ class CountdownViewModel(
         _uiState.update { it.copy(messageRes = null) }
     }
 
-    fun testVoice() {
-        speech.speak(getApplication<Application>().getString(R.string.tts_test_text))
+    fun testAudio() {
+        audio.play(R.raw.countdown_finish)
     }
 
     fun start() {
@@ -177,11 +87,15 @@ class CountdownViewModel(
         }
 
         job?.cancel()
+        accumulatedRunMs = 0L
+        segmentStartMs = SystemClock.elapsedRealtime()
+        clockRunning = true
         _uiState.update {
             it.copy(
                 phase = CountdownPhase.WORK,
                 currentRound = 1,
                 remainingSeconds = work,
+                elapsedMs = 0L,
                 isRunning = true,
                 isPaused = false,
                 messageRes = null,
@@ -190,79 +104,109 @@ class CountdownViewModel(
 
         job = viewModelScope.launch {
             for (round in 1..count) {
-                runPhase(seconds = work, isWork = true, round = round)
+                runPhase(seconds = work, isWork = true)
                 if (round == count) break
-                runPhase(seconds = rest, isWork = false, round = round)
+                runPhase(seconds = rest, isWork = false)
                 _uiState.update { it.copy(currentRound = round + 1) }
             }
+            val total = elapsedMs()
+            clockRunning = false
+            accumulatedRunMs = total
             _uiState.update {
                 it.copy(
                     phase = CountdownPhase.FINISHED,
                     isRunning = false,
                     isPaused = false,
                     remainingSeconds = 0,
+                    elapsedMs = total,
                 )
             }
         }
     }
 
     /**
-     * Runs one countdown phase. Pausing is handled by waiting until isPaused is false.
+     * Runs one countdown phase. The clip itself keeps the one-word-per-second
+     * rhythm, so it is started exactly once when the phase enters its final
+     * 5 seconds (work) or final 3 seconds (rest).
      */
-    private suspend fun runPhase(seconds: Int, isWork: Boolean, round: Int) {
+    private suspend fun runPhase(seconds: Int, isWork: Boolean) {
         _uiState.update {
             it.copy(
                 phase = if (isWork) CountdownPhase.WORK else CountdownPhase.REST,
                 remainingSeconds = seconds,
             )
         }
+        val announceAt = minOf(if (isWork) FINISH_ANNOUNCE_AT else START_ANNOUNCE_AT, seconds)
+        var announced = false
+
         for (remaining in seconds downTo 1) {
             while (_uiState.value.isPaused) {
                 delay(PAUSE_POLL_MS)
             }
-            _uiState.update { it.copy(remainingSeconds = remaining) }
-            if (remaining <= COUNTDOWN_VOICE_THRESHOLD) {
-                speech.speak(remaining.toString())
+            _uiState.update {
+                it.copy(
+                    remainingSeconds = remaining,
+                    elapsedMs = elapsedMs(),
+                )
+            }
+            if (!announced && remaining == announceAt) {
+                audio.play(if (isWork) R.raw.countdown_finish else R.raw.countdown_start)
+                announced = true
             }
             delay(TICK_MS)
-        }
-        if (isWork) {
-            val message = getApplication<Application>().getString(
-                R.string.announce_round_complete,
-                round,
-                seconds,
-            )
-            speech.speak(message)
         }
     }
 
     fun togglePause() {
-        _uiState.update { it.copy(isPaused = !it.isPaused) }
+        val paused = !_uiState.value.isPaused
+        if (paused) {
+            accumulatedRunMs += SystemClock.elapsedRealtime() - segmentStartMs
+            clockRunning = false
+            audio.pause()
+        } else {
+            segmentStartMs = SystemClock.elapsedRealtime()
+            clockRunning = true
+            audio.resume()
+        }
+        _uiState.update {
+            it.copy(
+                isPaused = paused,
+                elapsedMs = elapsedMs(),
+            )
+        }
     }
 
     fun stopAndReset() {
         job?.cancel()
         job = null
+        clockRunning = false
+        accumulatedRunMs = 0L
+        audio.stop()
         _uiState.update {
             it.copy(
                 phase = CountdownPhase.IDLE,
                 currentRound = 0,
                 remainingSeconds = 0,
+                elapsedMs = 0L,
                 isRunning = false,
                 isPaused = false,
             )
         }
     }
 
+    private fun elapsedMs(): Long =
+        accumulatedRunMs + if (clockRunning) SystemClock.elapsedRealtime() - segmentStartMs else 0L
+
     override fun onCleared() {
         super.onCleared()
         job?.cancel()
-        speech.shutdown()
+        audio.release()
     }
 
     private companion object {
         const val TICK_MS = 1000L
         const val PAUSE_POLL_MS = 100L
-        const val COUNTDOWN_VOICE_THRESHOLD = 10
+        const val FINISH_ANNOUNCE_AT = 5
+        const val START_ANNOUNCE_AT = 3
     }
 }
