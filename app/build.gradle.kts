@@ -13,8 +13,8 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         applicationId = "com.atools.app"
-        versionCode = 9
-        versionName = "1.1.2"
+        versionCode = 10
+        versionName = "2.0.0"
     }
 
     buildFeatures {

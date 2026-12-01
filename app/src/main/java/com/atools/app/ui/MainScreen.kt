@@ -20,7 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atools.app.R
+import com.atools.app.ui.charge.ChargeFeature
+import com.atools.app.ui.charge.ChargeViewModel
 import com.atools.app.ui.countdown.CountdownScreen
 
 private data class TabItem(
@@ -33,7 +36,7 @@ fun MainScreen() {
     val context = LocalContext.current
     val tabs = listOf(
         TabItem(R.string.tab_countdown, R.drawable.ic_tab_countdown),
-        TabItem(R.string.tab_tools, R.drawable.ic_tab_tools),
+        TabItem(R.string.tab_charge, R.drawable.ic_tab_charge),
         TabItem(R.string.tab_settings, R.drawable.ic_tab_settings),
     )
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -59,6 +62,7 @@ fun MainScreen() {
     ) { padding ->
         when (selectedTab) {
             0 -> CountdownScreen(modifier = Modifier.padding(padding))
+            1 -> ChargeFeature(modifier = Modifier.padding(padding), viewModel = viewModel())
             else -> PlaceholderScreen(
                 title = context.getString(tabs[selectedTab].titleRes),
                 modifier = Modifier.padding(padding),

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">A 工具箱</string>
     <string name="tab_countdown">倒计时</string>
-    <string name="tab_tools">工具</string>
+    <string name="tab_charge">充电设备</string>
     <string name="tab_settings">设置</string>
     <string name="coming_soon">敬请期待</string>
 
