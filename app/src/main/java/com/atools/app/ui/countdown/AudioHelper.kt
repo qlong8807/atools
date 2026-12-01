@@ -1,68 +1,102 @@
 package com.atools.app.ui.countdown
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.SoundPool
+import android.media.MediaPlayer
 import androidx.annotation.RawRes
 import com.atools.app.R
-
-enum class AudioStatus {
-    READY,
-    UNAVAILABLE,
-}
 
 /**
  * Plays one short, pre-recorded syllable per countdown tick.
  *
- * SoundPool keeps every clip decoded in memory, so play() fires immediately
- * on the exact second instead of waiting for a MediaPlayer to initialize.
+ * Every clip owns a MediaPlayer that is created AND warmed up when the
+ * ViewModel is built. The warm-up (a silent start/pause/seek) primes the
+ * decoder and AudioTrack, otherwise the first real play on the device is
+ * silently dropped -- which used to swallow "五" and make the sequence
+ * start at "四".
  */
-class AudioHelper(
-    context: Context,
-    private val onStatus: (AudioStatus) -> Unit,
-) {
-    private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(4)
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build(),
-        )
-        .build()
-
-    private val soundIds = mutableMapOf<Int, Int>()
-    private var loadFailures = 0
+class AudioHelper(context: Context) {
+    private val players = mutableMapOf<Int, MediaPlayer>()
+    private var activePlayer: MediaPlayer? = null
 
     init {
-        soundPool.setOnLoadCompleteListener { _, _, status ->
-            if (status != 0) {
-                loadFailures++
-                onStatus(AudioStatus.UNAVAILABLE)
-            }
-        }
         SOUND_RES_IDS.forEach { resId ->
-            try {
-                soundIds[resId] = soundPool.load(context, resId, 1)
-            } catch (_: Exception) {
-                loadFailures++
-                onStatus(AudioStatus.UNAVAILABLE)
-            }
+            createAndWarmUp(context, resId)?.let { players[resId] = it }
         }
-        if (loadFailures == 0) onStatus(AudioStatus.READY)
+    }
+
+    private fun createAndWarmUp(context: Context, @RawRes resId: Int): MediaPlayer? {
+        val player = try {
+            MediaPlayer.create(context, resId)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        try {
+            // Silent warm-up: the very first start() on this device drops
+            // the opening syllable, so spend it here instead of on "五".
+            player.setVolume(0f, 0f)
+            player.start()
+            player.pause()
+            player.seekTo(0)
+            player.setVolume(1f, 1f)
+        } catch (_: Exception) {
+            // Best effort; normal playback still works if warm-up fails.
+        }
+        return player
     }
 
     fun play(@RawRes resId: Int) {
-        val soundId = soundIds[resId] ?: return
+        val player = players[resId] ?: return
         try {
-            soundPool.play(soundId, 1f, 1f, 1, 0, 1f)
+            activePlayer?.let { if (it !== player) rewind(it) }
+            player.seekTo(0)
+            player.start()
+            activePlayer = player
         } catch (_: Exception) {
-            onStatus(AudioStatus.UNAVAILABLE)
+            // Ignore invalid-state errors.
         }
     }
 
+    fun pause() {
+        try {
+            activePlayer?.takeIf { it.isPlaying }?.pause()
+        } catch (_: Exception) {
+            // Player may already be released.
+        }
+    }
+
+    fun resume() {
+        val player = activePlayer ?: return
+        try {
+            if (!player.isPlaying) player.start()
+        } catch (_: Exception) {
+            // Ignore invalid-state errors.
+        }
+    }
+
+    fun stop() {
+        players.values.forEach(::rewind)
+        activePlayer = null
+    }
+
     fun release() {
-        soundPool.release()
+        players.values.forEach { player ->
+            try {
+                player.release()
+            } catch (_: Exception) {
+                // Ignore invalid-state errors while tearing down.
+            }
+        }
+        players.clear()
+        activePlayer = null
+    }
+
+    private fun rewind(player: MediaPlayer) {
+        try {
+            if (player.isPlaying) player.pause()
+            player.seekTo(0)
+        } catch (_: Exception) {
+            // Ignore invalid-state errors.
+        }
     }
 
     companion object {

@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,33 +65,6 @@ fun CountdownScreen(
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val statusText = when (uiState.audioStatus) {
-                AudioStatus.READY -> context.getString(R.string.audio_ready)
-                AudioStatus.UNAVAILABLE -> context.getString(R.string.audio_unavailable)
-            }
-            Text(
-                text = statusText,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (uiState.audioStatus == AudioStatus.UNAVAILABLE) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton(
-                onClick = viewModel::testAudio,
-                modifier = Modifier.height(40.dp),
-            ) {
-                Text(context.getString(R.string.audio_test))
-            }
-        }
 
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -159,10 +133,18 @@ fun CountdownScreen(
             }
         }
 
+        // Work and rest get distinct background/text colors so the current
+        // phase is obvious at a glance.
+        val phaseColors = when (uiState.phase) {
+            CountdownPhase.WORK -> Color(0xFFFCE4E0) to Color(0xFF8E1B12)
+            CountdownPhase.REST -> Color(0xFFDDF3E3) to Color(0xFF105C2E)
+            else -> MaterialTheme.colorScheme.primaryContainer to
+                MaterialTheme.colorScheme.onPrimaryContainer
+        }
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                containerColor = phaseColors.first,
             ),
         ) {
             Column(
@@ -181,7 +163,7 @@ fun CountdownScreen(
                 Text(
                     text = phaseLabel,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = phaseColors.second,
                 )
                 Text(
                     text = formatTime(uiState.remainingSeconds),
@@ -189,7 +171,7 @@ fun CountdownScreen(
                     fontWeight = FontWeight.Bold,
                     fontSize = 48.sp,
                     textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = phaseColors.second,
                 )
                 if (uiState.currentRound > 0) {
                     val roundText = if (uiState.isInfinite) {
@@ -204,14 +186,14 @@ fun CountdownScreen(
                     Text(
                         text = roundText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = phaseColors.second,
                     )
                 }
                 Text(
                     text = context.getString(R.string.elapsed_time, formatElapsed(uiState.elapsedMs)),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = phaseColors.second,
                 )
             }
         }

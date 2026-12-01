@@ -23,8 +23,5 @@
     <string name="phase_finished">Finished</string>
     <string name="time_format">%1$02d:%2$02d</string>
     <string name="invalid_input">Please enter positive integers</string>
-    <string name="audio_ready">Audio ready</string>
-    <string name="audio_unavailable">Audio unavailable</string>
-    <string name="audio_test">Test voice</string>
     <string name="elapsed_time">Elapsed %1$s</string>
 </resources>

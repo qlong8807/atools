@@ -31,7 +31,6 @@ data class CountdownUiState(
     val elapsedMs: Long = 0L,
     val isRunning: Boolean = false,
     val isPaused: Boolean = false,
-    val audioStatus: AudioStatus = AudioStatus.READY,
     val messageRes: Int? = null,
 )
 
@@ -41,12 +40,9 @@ class CountdownViewModel(
     private val _uiState = MutableStateFlow(CountdownUiState())
     val uiState: StateFlow<CountdownUiState> = _uiState.asStateFlow()
 
-    private val audio = AudioHelper(application) { status ->
-        _uiState.update { it.copy(audioStatus = status) }
-    }
+    private val audio = AudioHelper(application)
 
     private var job: Job? = null
-    private var testJob: Job? = null
 
     // Wall-clock accounting that freezes while paused, unlike tick counting.
     private var accumulatedRunMs = 0L
@@ -73,18 +69,6 @@ class CountdownViewModel(
         _uiState.update { it.copy(messageRes = null) }
     }
 
-    /** Plays 5-4-3-2-1-done, one word per second, as a voice test. */
-    fun testAudio() {
-        testJob?.cancel()
-        testJob = viewModelScope.launch {
-            for (second in 5 downTo 1) {
-                audio.play(AudioHelper.digitRes(second))
-                delay(TICK_MS)
-            }
-            audio.play(R.raw.done)
-        }
-    }
-
     fun start() {
         val state = _uiState.value
         val count = if (state.isInfinite) Int.MAX_VALUE else state.repeatCount.toIntOrNull()
@@ -96,8 +80,6 @@ class CountdownViewModel(
         }
 
         job?.cancel()
-        testJob?.cancel()
-        testJob = null
         accumulatedRunMs = 0L
         segmentStartMs = SystemClock.elapsedRealtime()
         clockRunning = true
@@ -175,9 +157,11 @@ class CountdownViewModel(
         if (paused) {
             accumulatedRunMs += SystemClock.elapsedRealtime() - segmentStartMs
             clockRunning = false
+            audio.pause()
         } else {
             segmentStartMs = SystemClock.elapsedRealtime()
             clockRunning = true
+            audio.resume()
         }
         _uiState.update {
             it.copy(
@@ -190,10 +174,9 @@ class CountdownViewModel(
     fun stopAndReset() {
         job?.cancel()
         job = null
-        testJob?.cancel()
-        testJob = null
         clockRunning = false
         accumulatedRunMs = 0L
+        audio.stop()
         _uiState.update {
             it.copy(
                 phase = CountdownPhase.IDLE,
@@ -212,7 +195,6 @@ class CountdownViewModel(
     override fun onCleared() {
         super.onCleared()
         job?.cancel()
-        testJob?.cancel()
         audio.release()
     }
 
