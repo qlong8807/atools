@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">A Tools</string>
+    <string name="app_name">aTools</string>
     <string name="tab_countdown">Countdown</string>
     <string name="tab_charge">Charging</string>
     <string name="tab_settings">Settings</string>
