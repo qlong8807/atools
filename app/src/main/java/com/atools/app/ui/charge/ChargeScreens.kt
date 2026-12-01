@@ -224,7 +224,10 @@ private fun DeviceCard(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = onCharge) { Text("已充电") }
+            val chargedToday = isChargedToday(device.lastChargedAt)
+            Button(onClick = onCharge, enabled = !chargedToday) {
+                Text(if (chargedToday) "今日已充电" else "充电")
+            }
         }
     }
 }
@@ -427,16 +430,18 @@ private fun DeviceDetailScreen(
                 }
             }
 
+            val chargedToday = isChargedToday(device?.lastChargedAt)
             Button(
                 onClick = {
                     viewModel.charge(deviceId)
                     Toast.makeText(context, "已记录充电", Toast.LENGTH_SHORT).show()
                 },
+                enabled = !chargedToday,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Icon(Icons.Filled.BatteryChargingFull, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("刚充满，记一次")
+                Text(if (chargedToday) "今日已充电" else "充电")
             }
 
             Text("充电历史（${history.size}）", style = MaterialTheme.typography.titleMedium)
@@ -483,8 +488,15 @@ private fun DeviceDetailScreen(
 }
 
 private val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+private val dayFormat = SimpleDateFormat("yyyyMMdd", Locale.getDefault())
 
 private fun formatFullTime(timeMillis: Long): String = timeFormat.format(Date(timeMillis))
+
+private fun isChargedToday(timeMillis: Long?): Boolean {
+    if (timeMillis == null) return false
+    val now = System.currentTimeMillis()
+    return dayFormat.format(Date(timeMillis)) == dayFormat.format(Date(now))
+}
 
 private fun formatChargeTime(timeMillis: Long?): String {
     if (timeMillis == null) return "从未充电"

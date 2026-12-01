@@ -81,6 +81,7 @@ class ChargeViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(Dispatchers.IO) {
             db.addCharge(deviceId, System.currentTimeMillis())
             _devices.value = db.listDevices()
+            _history.value = db.listCharges(deviceId)
             _message.value = "已记录充电"
         }
     }
