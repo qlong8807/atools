@@ -1,7 +1,8 @@
 package com.atools.app.ui.countdown
 
 import android.content.Context
-import android.media.MediaPlayer
+import android.media.AudioAttributes
+import android.media.SoundPool
 import androidx.annotation.RawRes
 import com.atools.app.R
 
@@ -11,104 +12,79 @@ enum class AudioStatus {
 }
 
 /**
- * Plays the two pre-recorded countdown clips from res/raw.
+ * Plays one short, pre-recorded syllable per countdown tick.
  *
- * Both players are created and warmed up once, when the ViewModel is built.
- * Creating a MediaPlayer on demand used to add 1-2s of decoder/AudioTrack
- * warm-up on the device, which swallowed the first word ("五") and delayed
- * the whole announcement.
+ * SoundPool keeps every clip decoded in memory, so play() fires immediately
+ * on the exact second instead of waiting for a MediaPlayer to initialize.
  */
 class AudioHelper(
     context: Context,
     private val onStatus: (AudioStatus) -> Unit,
 ) {
-    private val finishPlayer: MediaPlayer? = createAndWarmUp(context, R.raw.countdown_finish)
-    private val startPlayer: MediaPlayer? = createAndWarmUp(context, R.raw.countdown_start)
-    private var activePlayer: MediaPlayer? = null
+    private val soundPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(4)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build(),
+        )
+        .build()
 
-    private fun createAndWarmUp(context: Context, @RawRes resId: Int): MediaPlayer? {
-        val player = try {
-            MediaPlayer.create(context, resId)
-        } catch (_: Exception) {
-            null
+    private val soundIds = mutableMapOf<Int, Int>()
+    private var loadFailures = 0
+
+    init {
+        soundPool.setOnLoadCompleteListener { _, _, status ->
+            if (status != 0) {
+                loadFailures++
+                onStatus(AudioStatus.UNAVAILABLE)
+            }
         }
-        if (player == null) {
-            onStatus(AudioStatus.UNAVAILABLE)
-            return null
+        SOUND_RES_IDS.forEach { resId ->
+            try {
+                soundIds[resId] = soundPool.load(context, resId, 1)
+            } catch (_: Exception) {
+                loadFailures++
+                onStatus(AudioStatus.UNAVAILABLE)
+            }
         }
-        try {
-            // Prime the audio output path once so the first real start()
-            // is instant and does not drop the opening syllable.
-            player.setVolume(0f, 0f)
-            player.start()
-            player.pause()
-            player.seekTo(0)
-            player.setVolume(1f, 1f)
-        } catch (_: Exception) {
-            // Warm-up is best effort; normal playback still works.
-        }
-        return player
+        if (loadFailures == 0) onStatus(AudioStatus.READY)
     }
 
     fun play(@RawRes resId: Int) {
-        val player = when (resId) {
-            R.raw.countdown_finish -> finishPlayer
-            R.raw.countdown_start -> startPlayer
-            else -> null
-        }
-        if (player == null) {
-            onStatus(AudioStatus.UNAVAILABLE)
-            return
-        }
+        val soundId = soundIds[resId] ?: return
         try {
-            activePlayer?.let { if (it !== player) rewind(it) }
-            player.seekTo(0)
-            player.start()
-            activePlayer = player
-            onStatus(AudioStatus.READY)
+            soundPool.play(soundId, 1f, 1f, 1, 0, 1f)
         } catch (_: Exception) {
             onStatus(AudioStatus.UNAVAILABLE)
         }
-    }
-
-    fun pause() {
-        try {
-            activePlayer?.takeIf { it.isPlaying }?.pause()
-        } catch (_: Exception) {
-            // Player may already be released.
-        }
-    }
-
-    fun resume() {
-        try {
-            activePlayer?.let { if (!it.isPlaying) it.start() }
-        } catch (_: Exception) {
-            onStatus(AudioStatus.UNAVAILABLE)
-        }
-    }
-
-    fun stop() {
-        activePlayer?.let(::rewind)
-        activePlayer = null
     }
 
     fun release() {
-        listOf(finishPlayer, startPlayer).forEach { player ->
-            try {
-                player?.release()
-            } catch (_: Exception) {
-                // Ignore invalid-state errors while tearing down.
-            }
-        }
-        activePlayer = null
+        soundPool.release()
     }
 
-    private fun rewind(player: MediaPlayer) {
-        try {
-            if (player.isPlaying) player.pause()
-            player.seekTo(0)
-        } catch (_: Exception) {
-            // Ignore invalid-state errors.
+    companion object {
+        val SOUND_RES_IDS = listOf(
+            R.raw.count_5,
+            R.raw.count_4,
+            R.raw.count_3,
+            R.raw.count_2,
+            R.raw.count_1,
+            R.raw.done,
+            R.raw.begin,
+        )
+
+        /** Returns the clip for a countdown second, or 0 if out of range. */
+        @RawRes
+        fun digitRes(second: Int): Int = when (second) {
+            5 -> R.raw.count_5
+            4 -> R.raw.count_4
+            3 -> R.raw.count_3
+            2 -> R.raw.count_2
+            1 -> R.raw.count_1
+            else -> 0
         }
     }
 }

@@ -46,6 +46,7 @@ class CountdownViewModel(
     }
 
     private var job: Job? = null
+    private var testJob: Job? = null
 
     // Wall-clock accounting that freezes while paused, unlike tick counting.
     private var accumulatedRunMs = 0L
@@ -72,8 +73,16 @@ class CountdownViewModel(
         _uiState.update { it.copy(messageRes = null) }
     }
 
+    /** Plays 5-4-3-2-1-done, one word per second, as a voice test. */
     fun testAudio() {
-        audio.play(R.raw.countdown_finish)
+        testJob?.cancel()
+        testJob = viewModelScope.launch {
+            for (second in 5 downTo 1) {
+                audio.play(AudioHelper.digitRes(second))
+                delay(TICK_MS)
+            }
+            audio.play(R.raw.done)
+        }
     }
 
     fun start() {
@@ -87,6 +96,8 @@ class CountdownViewModel(
         }
 
         job?.cancel()
+        testJob?.cancel()
+        testJob = null
         accumulatedRunMs = 0L
         segmentStartMs = SystemClock.elapsedRealtime()
         clockRunning = true
@@ -125,9 +136,10 @@ class CountdownViewModel(
     }
 
     /**
-     * Runs one countdown phase. The clip itself keeps the one-word-per-second
-     * rhythm, so it is started exactly once when the phase enters its final
-     * 5 seconds (work) or final 3 seconds (rest).
+     * Runs one countdown phase. A short clip is played on each announced
+     * second so the voice stays in lockstep with the on-screen number:
+     *   work:  5, 4, 3, 2, 1, then "完成" when the phase reaches zero
+     *   rest:  3, 2, 1, then "开始" when the phase reaches zero
      */
     private suspend fun runPhase(seconds: Int, isWork: Boolean) {
         _uiState.update {
@@ -136,8 +148,7 @@ class CountdownViewModel(
                 remainingSeconds = seconds,
             )
         }
-        val announceAt = minOf(if (isWork) FINISH_ANNOUNCE_AT else START_ANNOUNCE_AT, seconds)
-        var announced = false
+        val announceFrom = minOf(if (isWork) FINISH_ANNOUNCE_AT else START_ANNOUNCE_AT, seconds)
 
         for (remaining in seconds downTo 1) {
             while (_uiState.value.isPaused) {
@@ -149,12 +160,14 @@ class CountdownViewModel(
                     elapsedMs = elapsedMs(),
                 )
             }
-            if (!announced && remaining == announceAt) {
-                audio.play(if (isWork) R.raw.countdown_finish else R.raw.countdown_start)
-                announced = true
+            if (remaining <= announceFrom) {
+                val resId = AudioHelper.digitRes(remaining)
+                if (resId != 0) audio.play(resId)
             }
             delay(TICK_MS)
         }
+        // Fires as the phase hits zero.
+        audio.play(if (isWork) R.raw.done else R.raw.begin)
     }
 
     fun togglePause() {
@@ -162,11 +175,9 @@ class CountdownViewModel(
         if (paused) {
             accumulatedRunMs += SystemClock.elapsedRealtime() - segmentStartMs
             clockRunning = false
-            audio.pause()
         } else {
             segmentStartMs = SystemClock.elapsedRealtime()
             clockRunning = true
-            audio.resume()
         }
         _uiState.update {
             it.copy(
@@ -179,9 +190,10 @@ class CountdownViewModel(
     fun stopAndReset() {
         job?.cancel()
         job = null
+        testJob?.cancel()
+        testJob = null
         clockRunning = false
         accumulatedRunMs = 0L
-        audio.stop()
         _uiState.update {
             it.copy(
                 phase = CountdownPhase.IDLE,
@@ -200,6 +212,7 @@ class CountdownViewModel(
     override fun onCleared() {
         super.onCleared()
         job?.cancel()
+        testJob?.cancel()
         audio.release()
     }
 
