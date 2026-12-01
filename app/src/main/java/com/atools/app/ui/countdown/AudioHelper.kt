@@ -3,6 +3,7 @@ package com.atools.app.ui.countdown
 import android.content.Context
 import android.media.MediaPlayer
 import androidx.annotation.RawRes
+import com.atools.app.R
 
 enum class AudioStatus {
     READY,
@@ -10,40 +11,61 @@ enum class AudioStatus {
 }
 
 /**
- * Plays the pre-recorded countdown clips from res/raw.
+ * Plays the two pre-recorded countdown clips from res/raw.
  *
- * Two clips are used in total:
- *  - countdown_finish: "5 4 3 2 1 完成", one word per second
- *  - countdown_start:  "3 2 1 开始", one word per second
- *
- * No per-second recording is generated at runtime and no TTS engine is needed.
+ * Both players are created and warmed up once, when the ViewModel is built.
+ * Creating a MediaPlayer on demand used to add 1-2s of decoder/AudioTrack
+ * warm-up on the device, which swallowed the first word ("五") and delayed
+ * the whole announcement.
  */
 class AudioHelper(
-    private val context: Context,
+    context: Context,
     private val onStatus: (AudioStatus) -> Unit,
 ) {
-    private var player: MediaPlayer? = null
+    private val finishPlayer: MediaPlayer? = createAndWarmUp(context, R.raw.countdown_finish)
+    private val startPlayer: MediaPlayer? = createAndWarmUp(context, R.raw.countdown_start)
+    private var activePlayer: MediaPlayer? = null
 
-    fun play(@RawRes resId: Int) {
-        stop()
-        val mediaPlayer = try {
+    private fun createAndWarmUp(context: Context, @RawRes resId: Int): MediaPlayer? {
+        val player = try {
             MediaPlayer.create(context, resId)
         } catch (_: Exception) {
             null
         }
-        if (mediaPlayer == null) {
+        if (player == null) {
+            onStatus(AudioStatus.UNAVAILABLE)
+            return null
+        }
+        try {
+            // Prime the audio output path once so the first real start()
+            // is instant and does not drop the opening syllable.
+            player.setVolume(0f, 0f)
+            player.start()
+            player.pause()
+            player.seekTo(0)
+            player.setVolume(1f, 1f)
+        } catch (_: Exception) {
+            // Warm-up is best effort; normal playback still works.
+        }
+        return player
+    }
+
+    fun play(@RawRes resId: Int) {
+        val player = when (resId) {
+            R.raw.countdown_finish -> finishPlayer
+            R.raw.countdown_start -> startPlayer
+            else -> null
+        }
+        if (player == null) {
             onStatus(AudioStatus.UNAVAILABLE)
             return
         }
-        mediaPlayer.setOnCompletionListener { mp ->
-            mp.reset()
-            mp.release()
-            if (player === mp) player = null
-        }
-        player = mediaPlayer
-        onStatus(AudioStatus.READY)
         try {
-            mediaPlayer.start()
+            activePlayer?.let { if (it !== player) rewind(it) }
+            player.seekTo(0)
+            player.start()
+            activePlayer = player
+            onStatus(AudioStatus.READY)
         } catch (_: Exception) {
             onStatus(AudioStatus.UNAVAILABLE)
         }
@@ -51,37 +73,42 @@ class AudioHelper(
 
     fun pause() {
         try {
-            player?.takeIf { it.isPlaying }?.pause()
+            activePlayer?.takeIf { it.isPlaying }?.pause()
         } catch (_: Exception) {
-            // MediaPlayer may already be released after completion.
+            // Player may already be released.
         }
     }
 
     fun resume() {
         try {
-            player?.takeIf { !it.isPlaying }?.start()
+            activePlayer?.let { if (!it.isPlaying) it.start() }
         } catch (_: Exception) {
             onStatus(AudioStatus.UNAVAILABLE)
         }
     }
 
     fun stop() {
-        player?.let { mp ->
-            try {
-                if (mp.isPlaying) mp.stop()
-            } catch (_: Exception) {
-                // Ignore state errors while tearing down.
-            }
-            try {
-                mp.release()
-            } catch (_: Exception) {
-                // Ignore state errors while tearing down.
-            }
-        }
-        player = null
+        activePlayer?.let(::rewind)
+        activePlayer = null
     }
 
     fun release() {
-        stop()
+        listOf(finishPlayer, startPlayer).forEach { player ->
+            try {
+                player?.release()
+            } catch (_: Exception) {
+                // Ignore invalid-state errors while tearing down.
+            }
+        }
+        activePlayer = null
+    }
+
+    private fun rewind(player: MediaPlayer) {
+        try {
+            if (player.isPlaying) player.pause()
+            player.seekTo(0)
+        } catch (_: Exception) {
+            // Ignore invalid-state errors.
+        }
     }
 }
