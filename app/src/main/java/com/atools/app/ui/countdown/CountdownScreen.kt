@@ -86,7 +86,7 @@ fun CountdownScreen(
             )
             OutlinedButton(
                 onClick = viewModel::testAudio,
-                modifier = Modifier.height(34.dp),
+                modifier = Modifier.height(40.dp),
             ) {
                 Text(context.getString(R.string.audio_test))
             }
@@ -122,9 +122,7 @@ fun CountdownScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !uiState.isRunning && !uiState.isInfinite,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = uiState.workSeconds,
@@ -133,9 +131,7 @@ fun CountdownScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !uiState.isRunning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -158,9 +154,7 @@ fun CountdownScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     enabled = !uiState.isRunning,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
