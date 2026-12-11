@@ -154,13 +154,18 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = captureFile
-        if (success && file != null) {
-            val saved = viewModel.photoStore().savePhoto(file)
-            if (saved != null) pendingPhoto = saved
-            else Toast.makeText(context, "照片处理失败", Toast.LENGTH_SHORT).show()
+        try {
+            if (success && file != null) {
+                val saved = viewModel.photoStore().savePhoto(file)
+                if (saved != null) pendingPhoto = saved
+                else Toast.makeText(context, "照片处理失败", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "照片处理失败：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        } finally {
+            file?.delete()
+            captureFile = null
         }
-        file?.delete()
-        captureFile = null
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -200,10 +205,15 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
     }
 
     fun takePhoto() {
-        val file = viewModel.photoStore().newCaptureFile()
-        captureFile = file
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        cameraLauncher.launch(uri)
+        try {
+            val file = viewModel.photoStore().newCaptureFile()
+            captureFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            captureFile = null
+            Toast.makeText(context, "无法打开相机：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun startVoice() {
@@ -533,22 +543,32 @@ private fun ThoughtEditScreen(
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = captureFile
-        if (success && file != null) {
-            val saved = viewModel.photoStore().savePhoto(file)
-            if (saved != null) {
-                viewModel.photoStore().delete(photoPath)
-                photoPath = saved
-            } else Toast.makeText(context, "照片处理失败", Toast.LENGTH_SHORT).show()
+        try {
+            if (success && file != null) {
+                val saved = viewModel.photoStore().savePhoto(file)
+                if (saved != null) {
+                    viewModel.photoStore().delete(photoPath)
+                    photoPath = saved
+                } else Toast.makeText(context, "照片处理失败", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "照片处理失败：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        } finally {
+            file?.delete()
+            captureFile = null
         }
-        file?.delete()
-        captureFile = null
     }
 
     fun takePhoto() {
-        val file = viewModel.photoStore().newCaptureFile()
-        captureFile = file
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        cameraLauncher.launch(uri)
+        try {
+            val file = viewModel.photoStore().newCaptureFile()
+            captureFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            captureFile = null
+            Toast.makeText(context, "无法打开相机：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     Scaffold(

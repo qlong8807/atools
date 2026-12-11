@@ -13,6 +13,11 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
+        <!-- Android 11+ package visibility: the camera app must be visible
+             for ActivityResultContracts.TakePicture to resolve it. -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
     </queries>
 
     <application
