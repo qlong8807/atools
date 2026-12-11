@@ -1,5 +1,6 @@
 package com.atools.app.ui.charge
 
+import android.Manifest
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -284,20 +285,41 @@ private fun DeviceEditScreen(
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
         val file = captureFile
-        if (success && file != null) {
-            val saved = viewModel.photoStore().saveAsIcon(file)
-            if (saved != null) photoPath = saved
-            else Toast.makeText(context, "照片处理失败", Toast.LENGTH_SHORT).show()
+        try {
+            if (success && file != null) {
+                val saved = viewModel.photoStore().saveAsIcon(file)
+                if (saved != null) photoPath = saved
+                else Toast.makeText(context, "照片处理失败", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(context, "照片处理失败：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        } finally {
+            file?.delete()
+            captureFile = null
         }
-        file?.delete()
-        captureFile = null
+    }
+
+    fun launchCamera() {
+        try {
+            val file = viewModel.photoStore().newCaptureFile()
+            captureFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            captureFile = null
+            Toast.makeText(context, "无法打开相机：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchCamera()
+        else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
     }
 
     val takePhoto = {
-        val file = viewModel.photoStore().newCaptureFile()
-        captureFile = file
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        cameraLauncher.launch(uri)
+        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     Scaffold(

@@ -168,6 +168,25 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
         }
     }
 
+    fun launchCamera() {
+        try {
+            val file = viewModel.photoStore().newCaptureFile()
+            captureFile = file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraLauncher.launch(uri)
+        } catch (e: Exception) {
+            captureFile = null
+            Toast.makeText(context, "无法打开相机：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchCamera()
+        else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri: Uri? ->
@@ -205,15 +224,7 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
     }
 
     fun takePhoto() {
-        try {
-            val file = viewModel.photoStore().newCaptureFile()
-            captureFile = file
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            cameraLauncher.launch(uri)
-        } catch (e: Exception) {
-            captureFile = null
-            Toast.makeText(context, "无法打开相机：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
-        }
+        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     fun startVoice() {
@@ -559,7 +570,7 @@ private fun ThoughtEditScreen(
         }
     }
 
-    fun takePhoto() {
+    fun launchCamera() {
         try {
             val file = viewModel.photoStore().newCaptureFile()
             captureFile = file
@@ -569,6 +580,17 @@ private fun ThoughtEditScreen(
             captureFile = null
             Toast.makeText(context, "无法打开相机：${e.message ?: "未知错误"}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) launchCamera()
+        else Toast.makeText(context, "需要相机权限才能拍照", Toast.LENGTH_SHORT).show()
+    }
+
+    fun takePhoto() {
+        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
     Scaffold(
