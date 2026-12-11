@@ -15,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -125,6 +131,7 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
     var captureFile by remember { mutableStateOf<File?>(null) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var viewingPhoto by remember { mutableStateOf<String?>(null) }
 
     // ----- permission launchers -----
     val fineLocationLauncher = rememberLauncherForActivityResult(
@@ -250,7 +257,10 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
 
     fun saveThought() {
         val content = inputText.trim()
-        if (content.isEmpty() && pendingPhoto == null) {
+        // captureLocation may call back asynchronously; snapshot the photo now
+        // so the later reset of pendingPhoto cannot erase it.
+        val photo = pendingPhoto
+        if (content.isEmpty() && photo == null) {
             Toast.makeText(context, "请输入内容或拍照", Toast.LENGTH_SHORT).show()
             return
         }
@@ -258,7 +268,7 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
             viewModel.add(
                 Thought(
                     content = content,
-                    photoPath = pendingPhoto,
+                    photoPath = photo,
                     latitude = lat,
                     longitude = lon,
                     locationName = name,
@@ -375,10 +385,10 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
                                 onClick = { pendingPhoto = null },
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .size(24.dp)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(12.dp)),
+                                    .size(12.dp)
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(6.dp)),
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "移除照片", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = "移除照片", modifier = Modifier.size(8.dp))
                             }
                         }
                     }
@@ -429,10 +439,15 @@ private fun ThoughtListScreen(viewModel: ThoughtViewModel, onEdit: (Long) -> Uni
                         onLongClick = {
                             selected = selected + thought.id
                         },
+                        onViewPhoto = { path -> viewingPhoto = path },
                     )
                 }
             }
         }
+    }
+
+    viewingPhoto?.let { path ->
+        PhotoViewerDialog(path = path, onDismiss = { viewingPhoto = null })
     }
 
     if (confirmDelete) {
@@ -464,6 +479,7 @@ private fun ThoughtRow(
     onToggleSelect: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onViewPhoto: (String) -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -478,8 +494,13 @@ private fun ThoughtRow(
             if (selected) {
                 Checkbox(checked = true, onCheckedChange = { onToggleSelect() })
             }
-            if (!thought.photoPath.isNullOrBlank()) {
-                PhotoThumb(path = thought.photoPath, modifier = Modifier.size(56.dp))
+            val photo = thought.photoPath
+            if (!photo.isNullOrBlank()) {
+                PhotoThumb(
+                    path = photo,
+                    modifier = Modifier.size(64.dp),
+                    onClick = { onViewPhoto(photo) },
+                )
                 Spacer(Modifier.width(8.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -510,23 +531,88 @@ private fun ThoughtRow(
 }
 
 @Composable
-private fun PhotoThumb(path: String?, modifier: Modifier = Modifier) {
+private fun PhotoThumb(
+    path: String?,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val store = remember(context) { com.atools.app.data.ThoughtPhotoStore(context) }
     val bitmap: Bitmap? = remember(path, store) { store.load(path, maxSide = 240) }
+    val clickable = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
     if (bitmap != null) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = "照片",
-            modifier = modifier.clip(RoundedCornerShape(6.dp)),
+            modifier = clickable.clip(RoundedCornerShape(6.dp)),
             contentScale = ContentScale.Crop,
         )
     } else {
         Box(
-            modifier = modifier
+            modifier = clickable
                 .clip(RoundedCornerShape(6.dp))
                 .background(MaterialTheme.colorScheme.outlineVariant),
         )
+    }
+}
+
+/** Full-screen, pinch-to-zoom photo viewer. */
+@Composable
+private fun PhotoViewerDialog(path: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val store = remember(context) { com.atools.app.data.ThoughtPhotoStore(context) }
+    val bitmap: Bitmap? = remember(path, store) { store.load(path, maxSide = 2400) }
+    var scale by remember { mutableStateOf(1f) }
+    var offsetX by remember { mutableStateOf(0f) }
+    var offsetY by remember { mutableStateOf(0f) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "照片大图",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offsetX
+                            translationY = offsetY
+                        }
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 8f)
+                                if (scale > 1f) {
+                                    offsetX += pan.x
+                                    offsetY += pan.y
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        },
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .size(40.dp)
+                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(20.dp)),
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White)
+            }
+        }
     }
 }
 
@@ -544,6 +630,7 @@ private fun ThoughtEditScreen(
     var photoPath by remember { mutableStateOf<String?>(null) }
     var captureFile by remember { mutableStateOf<File?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var viewingPhoto by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(thoughtId) {
         val loaded = viewModel.get(thoughtId)
@@ -641,10 +728,16 @@ private fun ThoughtEditScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(if (photoPath == null) "拍照" else "重拍")
                 }
-                if (photoPath != null) {
-                    Spacer(Modifier.width(8.dp))
-                    PhotoThumb(path = photoPath, modifier = Modifier.size(64.dp))
-                }
+            }
+            if (photoPath != null) {
+                Spacer(Modifier.height(12.dp))
+                PhotoThumb(
+                    path = photoPath,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(200.dp),
+                    onClick = { viewingPhoto = photoPath },
+                )
             }
             Spacer(Modifier.height(16.dp))
             thought?.let {
@@ -661,6 +754,10 @@ private fun ThoughtEditScreen(
                 Text("位置：$loc", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    viewingPhoto?.let { path ->
+        PhotoViewerDialog(path = path, onDismiss = { viewingPhoto = null })
     }
 
     if (confirmDelete) {
