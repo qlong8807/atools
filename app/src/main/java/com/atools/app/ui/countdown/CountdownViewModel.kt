@@ -96,10 +96,17 @@ class CountdownViewModel(
         }
 
         job = viewModelScope.launch {
+            // Logical time axis: each phase gets a fixed [start, end) window.
+            // Remaining time is derived from elapsedRealtime, so after the
+            // coroutine resumes from background throttling we jump straight
+            // to the correct position instead of continuing a stale tick.
+            var phaseStart = 0L
             for (round in 1..count) {
-                runPhase(seconds = work, isWork = true)
+                runPhase(seconds = work, isWork = true, phaseStartMs = phaseStart)
+                phaseStart += work * 1000L
                 if (round == count) break
-                runPhase(seconds = rest, isWork = false)
+                runPhase(seconds = rest, isWork = false, phaseStartMs = phaseStart)
+                phaseStart += rest * 1000L
                 _uiState.update { it.copy(currentRound = round + 1) }
             }
             val total = elapsedMs()
@@ -123,7 +130,7 @@ class CountdownViewModel(
      *   work:  5, 4, 3, 2, 1, then "完成" when the phase reaches zero
      *   rest:  3, 2, 1, then "开始" when the phase reaches zero
      */
-    private suspend fun runPhase(seconds: Int, isWork: Boolean) {
+    private suspend fun runPhase(seconds: Int, isWork: Boolean, phaseStartMs: Long) {
         _uiState.update {
             it.copy(
                 phase = if (isWork) CountdownPhase.WORK else CountdownPhase.REST,
@@ -131,21 +138,36 @@ class CountdownViewModel(
             )
         }
         val announceFrom = minOf(if (isWork) FINISH_ANNOUNCE_AT else START_ANNOUNCE_AT, seconds)
+        val phaseEndMs = phaseStartMs + seconds * 1000L
 
-        for (remaining in seconds downTo 1) {
+        // Remember the last second we announced so a background gap that
+        // skips several ticks does not replay old syllables or fire twice.
+        var lastAnnounced = seconds + 1
+
+        while (true) {
+            // Pausing freezes elapsedMs(), so the deadline holds still.
             while (_uiState.value.isPaused) {
                 delay(PAUSE_POLL_MS)
             }
+
+            val now = elapsedMs()
+            val remaining = maxOf(0, ((phaseEndMs - now + 999) / 1000).toInt())
+
             _uiState.update {
                 it.copy(
                     remainingSeconds = remaining,
-                    elapsedMs = elapsedMs(),
+                    elapsedMs = now,
                 )
             }
-            if (remaining <= announceFrom) {
+
+            if (remaining <= 0) break
+
+            if (remaining <= announceFrom && remaining < lastAnnounced) {
                 val resId = AudioHelper.digitRes(remaining)
                 if (resId != 0) audio.play(resId)
+                lastAnnounced = remaining
             }
+
             delay(TICK_MS)
         }
         // Fires as the phase hits zero.
