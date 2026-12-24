@@ -8,36 +8,58 @@ import com.atools.app.R
 /**
  * Plays one short, pre-recorded syllable per countdown tick.
  *
- * Every clip owns a MediaPlayer that is created AND warmed up when the
- * ViewModel is built. The warm-up (a silent start/pause/seek) primes the
- * decoder and AudioTrack, otherwise the first real play on the device is
- * silently dropped -- which used to swallow "五" and make the sequence
- * start at "四".
+ * Each clip owns one dedicated MediaPlayer. The opening syllable used to
+ * disappear intermittently because play() called seekTo(0) and start()
+ * back-to-back: seekTo is asynchronous, so start() could fire before the
+ * rewind completed and the first sample was dropped. The rewind now happens
+ * only while the player is idle (right after warm-up / playback completion),
+ * a full second before the next play. play() itself never seeks -- start()
+ * resumes from position 0 in both the Prepared and PlaybackCompleted states.
  */
 class AudioHelper(context: Context) {
+    private val appContext = context.applicationContext
     private val players = mutableMapOf<Int, MediaPlayer>()
     private var activePlayer: MediaPlayer? = null
 
     init {
         SOUND_RES_IDS.forEach { resId ->
-            createAndWarmUp(context, resId)?.let { players[resId] = it }
+            createAndWarmUp(resId)?.let { players[resId] = it }
         }
     }
 
-    private fun createAndWarmUp(context: Context, @RawRes resId: Int): MediaPlayer? {
+    private fun completionListener() = MediaPlayer.OnCompletionListener { mp ->
+        // Rewind while idle. A full one-second tick separates this from the
+        // next start(), so the asynchronous seek always finishes in time.
+        try {
+            mp.seekTo(0)
+        } catch (_: Exception) {
+            // Ignore invalid-state errors.
+        }
+    }
+
+    private fun bind(player: MediaPlayer, @RawRes resId: Int) {
+        val afd = appContext.resources.openRawResourceFd(resId)
+        try {
+            player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+        } finally {
+            afd.close()
+        }
+    }
+
+    private fun createAndWarmUp(@RawRes resId: Int): MediaPlayer? {
         val player = try {
-            MediaPlayer.create(context, resId)
+            MediaPlayer.create(appContext, resId)
         } catch (_: Exception) {
             null
         } ?: return null
+
+        player.setOnCompletionListener(completionListener())
         try {
-            // Silent warm-up: the very first start() on this device drops
-            // the opening syllable, so spend it here instead of on "五".
+            // Silent warm-up primes the decoder and AudioTrack so the first
+            // real announcement is instant. It ends in seekTo(0) via the
+            // completion listener, leaving the clip ready at position 0.
             player.setVolume(0f, 0f)
             player.start()
-            player.pause()
-            player.seekTo(0)
-            player.setVolume(1f, 1f)
         } catch (_: Exception) {
             // Best effort; normal playback still works if warm-up fails.
         }
@@ -47,8 +69,26 @@ class AudioHelper(context: Context) {
     fun play(@RawRes resId: Int) {
         val player = players[resId] ?: return
         try {
-            activePlayer?.let { if (it !== player) rewind(it) }
-            player.seekTo(0)
+            // Silence any other clip that is still sounding, and rewind it
+            // so a later replay always starts from the beginning.
+            activePlayer?.let { other ->
+                if (other !== player && other.isPlaying) {
+                    other.pause()
+                    other.seekTo(0)
+                }
+            }
+
+            if (player.isPlaying) {
+                // Rare: a previous pass is still running. Use reset + prepare
+                // (synchronous) instead of seekTo so there is no rewind race.
+                player.reset()
+                player.setOnCompletionListener(completionListener())
+                bind(player, resId)
+                player.setVolume(1f, 1f)
+                player.prepare()
+            }
+
+            player.setVolume(1f, 1f)
             player.start()
             activePlayer = player
         } catch (_: Exception) {
@@ -74,7 +114,14 @@ class AudioHelper(context: Context) {
     }
 
     fun stop() {
-        players.values.forEach(::rewind)
+        players.values.forEach { player ->
+            try {
+                if (player.isPlaying) player.pause()
+                player.seekTo(0)
+            } catch (_: Exception) {
+                // Ignore invalid-state errors.
+            }
+        }
         activePlayer = null
     }
 
@@ -88,15 +135,6 @@ class AudioHelper(context: Context) {
         }
         players.clear()
         activePlayer = null
-    }
-
-    private fun rewind(player: MediaPlayer) {
-        try {
-            if (player.isPlaying) player.pause()
-            player.seekTo(0)
-        } catch (_: Exception) {
-            // Ignore invalid-state errors.
-        }
     }
 
     companion object {

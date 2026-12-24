@@ -129,6 +129,12 @@ class CountdownViewModel(
      * second so the voice stays in lockstep with the on-screen number:
      *   work:  5, 4, 3, 2, 1, then "完成" when the phase reaches zero
      *   rest:  3, 2, 1, then "开始" when the phase reaches zero
+     *
+     * Each announcement fires at its own exact logical deadline instead of
+     * being sampled once per second. A "delay(1000) + UI refresh" loop drifts
+     * slightly past 1000 ms; since a digit's window is only 1000 ms wide, a
+     * drifting sample can land outside it and skip that digit entirely --
+     * which is why the first digit of each phase ("5" and "3") kept vanishing.
      */
     private suspend fun runPhase(seconds: Int, isWork: Boolean, phaseStartMs: Long) {
         _uiState.update {
@@ -138,40 +144,39 @@ class CountdownViewModel(
             )
         }
         val announceFrom = minOf(if (isWork) FINISH_ANNOUNCE_AT else START_ANNOUNCE_AT, seconds)
-        val phaseEndMs = phaseStartMs + seconds * 1000L
 
-        // Remember the last second we announced so a background gap that
-        // skips several ticks does not replay old syllables or fire twice.
-        var lastAnnounced = seconds + 1
-
-        while (true) {
-            // Pausing freezes elapsedMs(), so the deadline holds still.
-            while (_uiState.value.isPaused) {
-                delay(PAUSE_POLL_MS)
-            }
-
+        // Walk each second explicitly. waitUntil() targets an absolute point
+        // on the logical clock, so drift can never skip a digit.
+        for (sec in seconds downTo 1) {
+            val deadline = phaseStartMs + (seconds - sec) * 1000L
+            waitUntil(deadline)
             val now = elapsedMs()
-            val remaining = maxOf(0, ((phaseEndMs - now + 999) / 1000).toInt())
-
-            _uiState.update {
-                it.copy(
-                    remainingSeconds = remaining,
-                    elapsedMs = now,
-                )
-            }
-
-            if (remaining <= 0) break
-
-            if (remaining <= announceFrom && remaining < lastAnnounced) {
-                val resId = AudioHelper.digitRes(remaining)
+            _uiState.update { it.copy(remainingSeconds = sec, elapsedMs = now) }
+            // Skip digits whose window was blown past (e.g. returning from a
+            // long background gap) so we never fire a burst of stale clips.
+            if (sec <= announceFrom && now - deadline < ANNOUNCE_WINDOW_MS) {
+                val resId = AudioHelper.digitRes(sec)
                 if (resId != 0) audio.play(resId)
-                lastAnnounced = remaining
             }
-
-            delay(TICK_MS)
         }
+
         // Fires as the phase hits zero.
+        waitUntil(phaseStartMs + seconds * 1000L)
+        _uiState.update { it.copy(remainingSeconds = 0, elapsedMs = elapsedMs()) }
         audio.play(if (isWork) R.raw.done else R.raw.begin)
+    }
+
+    /** Suspends until the logical clock reaches [target]; freezes while paused. */
+    private suspend fun waitUntil(target: Long) {
+        while (true) {
+            if (_uiState.value.isPaused) {
+                delay(PAUSE_POLL_MS)
+                continue
+            }
+            val remaining = target - elapsedMs()
+            if (remaining <= 0) return
+            delay(minOf(remaining, PAUSE_POLL_MS.toLong()).coerceAtLeast(1L))
+        }
     }
 
     fun togglePause() {
@@ -221,9 +226,9 @@ class CountdownViewModel(
     }
 
     private companion object {
-        const val TICK_MS = 1000L
         const val PAUSE_POLL_MS = 100L
         const val FINISH_ANNOUNCE_AT = 5
         const val START_ANNOUNCE_AT = 3
+        const val ANNOUNCE_WINDOW_MS = 900L
     }
 }
